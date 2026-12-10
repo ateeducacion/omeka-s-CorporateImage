@@ -43,12 +43,19 @@ namespace Omeka\Module {
 namespace Omeka\Mvc\Controller\Plugin {
     class Messenger
     {
+        /** @var array<int, mixed> */
+        public static $success = [];
+        /** @var array<int, mixed> */
+        public static $warning = [];
+
         public function addSuccess($message): void
         {
+            self::$success[] = $message;
         }
 
         public function addWarning($message): void
         {
+            self::$warning[] = $message;
         }
     }
 }
@@ -56,8 +63,12 @@ namespace Omeka\Mvc\Controller\Plugin {
 namespace Omeka\Stdlib {
     class Message
     {
+        /** @var string */
+        public $message;
+
         public function __construct(string $message)
         {
+            $this->message = $message;
         }
     }
 }
@@ -66,10 +77,12 @@ namespace Laminas\View\Renderer {
     class PhpRenderer
     {
         public $form;
+        public $wrap;
 
         public function formCollection($form, $wrap)
         {
             $this->form = $form;
+            $this->wrap = $wrap;
             return '<form>settings</form>';
         }
     }
@@ -80,6 +93,7 @@ namespace PersonalizedHeaderFooterTest {
 
     use Laminas\Mvc\Controller\AbstractController;
     use Laminas\ServiceManager\ServiceLocatorInterface;
+    use Omeka\Mvc\Controller\Plugin\Messenger;
     use PersonalizedHeaderFooter\Module;
     use PHPUnit\Framework\TestCase;
 
@@ -206,6 +220,38 @@ namespace PersonalizedHeaderFooterTest {
             $module->getConfigForm($view);
             $this->assertSame('<header>Stored</header>', $view->form->get('personalized_header_html')->getValue());
             $this->assertIsArray($module->getConfig());
+        }
+
+        public function testConfigFormSeedsBothSettingsAndDoesNotWrapTheCollection(): void
+        {
+            $module = new Module();
+            $settings = new GenericSettingsStub();
+            $settings->set('personalized_header_footer_personalized_header_html', '<header>Stored</header>');
+            $settings->set('personalized_header_footer_personalized_footer_html', '<footer>Stored</footer>');
+            $module->setServiceLocator(new ServiceLocatorStub($settings));
+            $view = new \Laminas\View\Renderer\PhpRenderer();
+
+            $module->getConfigForm($view);
+
+            $this->assertSame('<header>Stored</header>', $view->form->get('personalized_header_html')->getValue());
+            $this->assertSame('<footer>Stored</footer>', $view->form->get('personalized_footer_html')->getValue());
+            $this->assertFalse($view->wrap);
+        }
+
+        public function testInstallAndUninstallReportTheirOutcome(): void
+        {
+            Messenger::$success = [];
+            Messenger::$warning = [];
+            $module = new Module();
+            $services = new ServiceLocatorStub(new GenericSettingsStub());
+
+            $module->install($services);
+            $this->assertCount(1, Messenger::$success);
+            $this->assertSame('PersonalizedHeaderFooter module installed.', Messenger::$success[0]->message);
+
+            $module->uninstall($services);
+            $this->assertCount(1, Messenger::$warning);
+            $this->assertSame('PersonalizedHeaderFooter module uninstalled.', Messenger::$warning[0]->message);
         }
 
         public function testInstallAndUninstallSynchronizeLegacyStorage(): void
