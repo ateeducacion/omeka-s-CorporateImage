@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php-version: ['8.2', '8.4']
+        php-version: ['8.3', '8.4', '8.5']
     permissions:
       contents: read
       id-token: write
@@ -27,18 +27,18 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php-version }}
-          coverage: pcov
+          coverage: ${{ matrix.php-version == '8.3' && 'pcov' || 'none' }}
           extensions: mbstring, intl, dom, xml
           tools: composer
       - run: composer install --no-interaction --prefer-dist
       - run: make lint
       - run: make test-coverage
-        if: matrix.php-version == '8.2'
+        if: matrix.php-version == '8.3'
       - run: vendor/bin/phpunit -c test/phpunit.xml
-        if: matrix.php-version != '8.2'
+        if: matrix.php-version != '8.3'
 
       - name: Upload coverage to Codecov
-        if: matrix.php-version == '8.2'
+        if: matrix.php-version == '8.3'
         uses: codecov/codecov-action@v7
         with:
           use_oidc: true
