@@ -37,8 +37,8 @@ omeka-s-CorporateImage/
 
 ## Requirements
 
-- Omeka S 3.x or 4.x
-- PHP 7.4+
+- Omeka S 4.x
+- PHP 8.2+
 
 ## License
 
