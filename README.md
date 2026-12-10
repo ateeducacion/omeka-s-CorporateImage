@@ -40,6 +40,10 @@ omeka-s-CorporateImage/
 - Omeka S 4.x
 - PHP 8.2+
 
+> Omeka S checks `omeka_version_constraint` when it discovers a module, but it does
+> not check the module's PHP requirement when installing from a ZIP. Upgrade PHP
+> before installing or activating this module.
+
 ## License
 
 GPL-3.0-or-later. See `LICENSE`.
