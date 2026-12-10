@@ -231,7 +231,6 @@ namespace PersonalizedHeaderFooterTest {
         private function invokeModuleMethod(Module $module, string $method, array $arguments)
         {
             $reflectionMethod = new \ReflectionMethod($module, $method);
-            $reflectionMethod->setAccessible(true);
             return $reflectionMethod->invokeArgs($module, $arguments);
         }
     }
