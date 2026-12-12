@@ -93,13 +93,26 @@ namespace PersonalizedHeaderFooterTest {
 
     use Laminas\Mvc\Controller\AbstractController;
     use Laminas\ServiceManager\ServiceLocatorInterface;
+    use Laminas\View\Renderer\PhpRenderer;
     use Omeka\Mvc\Controller\Plugin\Messenger;
     use PersonalizedHeaderFooter\Module;
     use PHPUnit\Framework\TestCase;
 
     class ModuleCompatibilityTest extends TestCase
     {
-        public function testInstallAndConfigWorkWithoutModuleSpecificSettingsApi(): void
+        protected function setUp(): void
+        {
+            parent::setUp();
+            $this->resetMessenger();
+        }
+
+        protected function tearDown(): void
+        {
+            $this->resetMessenger();
+            parent::tearDown();
+        }
+
+        public function testInstallAndUninstallWorkWithoutModuleSpecificSettingsApi(): void
         {
             $settings = new GenericSettingsStub();
             $serviceLocator = new ServiceLocatorStub($settings);
@@ -117,30 +130,6 @@ namespace PersonalizedHeaderFooterTest {
                 $settings->get('personalized_header_footer_personalized_footer_html')
             );
 
-            $controller = new ControllerStub(new ParamsStub([
-                'personalized_header_html' => '<header>Header</header>',
-                'personalized_footer_html' => '<footer>Footer</footer>',
-            ]));
-
-            $module->handleConfigForm($controller);
-
-            $this->assertSame(
-                '<header>Header</header>',
-                $this->invokeModuleMethod(
-                    $module,
-                    'getModuleSetting',
-                    [$settings, 'personalized_header_html', '']
-                )
-            );
-            $this->assertSame(
-                '<footer>Footer</footer>',
-                $this->invokeModuleMethod(
-                    $module,
-                    'getModuleSetting',
-                    [$settings, 'personalized_footer_html', '']
-                )
-            );
-
             $module->uninstall($serviceLocator);
 
             $this->assertNull(
@@ -151,7 +140,118 @@ namespace PersonalizedHeaderFooterTest {
             );
         }
 
-        public function testConfigFallsBackToLegacyModuleScopedSettings(): void
+        public function testInstallInitializesBothSettingsInBothStoresAndKeepsUnrelatedSettings(): void
+        {
+            $settings = new LegacyAwareSettingsStub();
+            $settings->set('unrelated_setting', 'generic value');
+            $settings->setForModule(Module::NAMESPACE, 'unrelated_setting', 'module value');
+            $serviceLocator = new ServiceLocatorStub($settings);
+            $module = new Module();
+            $module->setServiceLocator($serviceLocator);
+
+            $module->install($serviceLocator);
+
+            foreach (['personalized_header_html', 'personalized_footer_html'] as $name) {
+                $this->assertSame('', $settings->get('personalized_header_footer_' . $name));
+                $this->assertSame('', $settings->getForModule(Module::NAMESPACE, $name));
+            }
+            $this->assertSame('generic value', $settings->get('unrelated_setting'));
+            $this->assertSame(
+                'module value',
+                $settings->getForModule(Module::NAMESPACE, 'unrelated_setting')
+            );
+        }
+
+        public function testUninstallRemovesBothSettingsFromBothStoresAndKeepsUnrelatedSettings(): void
+        {
+            $settings = new LegacyAwareSettingsStub();
+            foreach (['personalized_header_html', 'personalized_footer_html'] as $name) {
+                $settings->set('personalized_header_footer_' . $name, '<p>' . $name . '</p>');
+                $settings->setForModule(Module::NAMESPACE, $name, '<p>' . $name . '</p>');
+            }
+            $settings->set('unrelated_setting', 'generic value');
+            $settings->setForModule(Module::NAMESPACE, 'unrelated_setting', 'module value');
+            $serviceLocator = new ServiceLocatorStub($settings);
+            $module = new Module();
+            $module->setServiceLocator($serviceLocator);
+
+            $module->uninstall($serviceLocator);
+
+            foreach (['personalized_header_html', 'personalized_footer_html'] as $name) {
+                $this->assertNull($settings->get('personalized_header_footer_' . $name));
+                $this->assertNull($settings->getForModule(Module::NAMESPACE, $name));
+            }
+            $this->assertSame('generic value', $settings->get('unrelated_setting'));
+            $this->assertSame(
+                'module value',
+                $settings->getForModule(Module::NAMESPACE, 'unrelated_setting')
+            );
+        }
+
+        public function testHandleConfigFormSynchronizesBothStorageMechanisms(): void
+        {
+            $settings = new LegacyAwareSettingsStub();
+            $module = new Module();
+            $module->setServiceLocator(new ServiceLocatorStub($settings));
+            $controller = new ControllerStub(new ParamsStub([
+                'personalized_header_html' => '<header>Header</header>',
+                'personalized_footer_html' => '<footer>Footer</footer>',
+            ]));
+
+            $module->handleConfigForm($controller);
+
+            $this->assertSame(
+                '<header>Header</header>',
+                $settings->get('personalized_header_footer_personalized_header_html')
+            );
+            $this->assertSame(
+                '<header>Header</header>',
+                $settings->getForModule(Module::NAMESPACE, 'personalized_header_html')
+            );
+            $this->assertSame(
+                '<footer>Footer</footer>',
+                $settings->get('personalized_header_footer_personalized_footer_html')
+            );
+            $this->assertSame(
+                '<footer>Footer</footer>',
+                $settings->getForModule(Module::NAMESPACE, 'personalized_footer_html')
+            );
+        }
+
+        public function testConfigFormUsesEmptyDefaultsAndDoesNotWrapTheCollection(): void
+        {
+            $module = new Module();
+            $module->setServiceLocator(new ServiceLocatorStub(new GenericSettingsStub()));
+            $view = new PhpRenderer();
+
+            $this->assertSame('<form>settings</form>', $module->getConfigForm($view));
+            $this->assertSame('', $view->form->get('personalized_header_html')->getValue());
+            $this->assertSame('', $view->form->get('personalized_footer_html')->getValue());
+            $this->assertFalse($view->wrap);
+            $this->assertIsArray($module->getConfig());
+        }
+
+        public function testConfigFormSeedsStoredValuesForBothFields(): void
+        {
+            $settings = new GenericSettingsStub();
+            $settings->set('personalized_header_footer_personalized_header_html', '<header>Stored</header>');
+            $settings->set('personalized_header_footer_personalized_footer_html', '<footer>Stored</footer>');
+
+            $view = $this->renderConfigForm($settings);
+
+            $this->assertSame('<header>Stored</header>', $view->form->get('personalized_header_html')->getValue());
+            $this->assertSame('<footer>Stored</footer>', $view->form->get('personalized_footer_html')->getValue());
+        }
+
+        public function testConfigFormUsesDefaultWhenLegacyStorageHasNoValue(): void
+        {
+            $view = $this->renderConfigForm(new LegacyAwareSettingsStub());
+
+            $this->assertSame('', $view->form->get('personalized_header_html')->getValue());
+            $this->assertSame('', $view->form->get('personalized_footer_html')->getValue());
+        }
+
+        public function testConfigFormFallsBackToLegacyModuleScopedSettings(): void
         {
             $settings = new LegacyAwareSettingsStub();
             $settings->setForModule(
@@ -165,119 +265,73 @@ namespace PersonalizedHeaderFooterTest {
                 '<footer>Legacy</footer>'
             );
 
-            $serviceLocator = new ServiceLocatorStub($settings);
-            $module = new Module();
-            $module->setServiceLocator($serviceLocator);
+            $view = $this->renderConfigForm($settings);
 
-            $this->assertSame(
-                '<header>Legacy</header>',
-                $this->invokeModuleMethod(
-                    $module,
-                    'getModuleSetting',
-                    [$settings, 'personalized_header_html', '']
-                )
-            );
-            $this->assertSame(
-                '<footer>Legacy</footer>',
-                $this->invokeModuleMethod(
-                    $module,
-                    'getModuleSetting',
-                    [$settings, 'personalized_footer_html', '']
-                )
-            );
+            $this->assertSame('<header>Legacy</header>', $view->form->get('personalized_header_html')->getValue());
+            $this->assertSame('<footer>Legacy</footer>', $view->form->get('personalized_footer_html')->getValue());
         }
 
-        public function testGenericNullValueDoesNotFallBackToLegacyStorage(): void
+        public function testConfigFormPrefersGenericSettingsOverLegacyStorage(): void
         {
             $settings = new LegacyAwareSettingsStub();
-            $settings->set('personalized_header_footer_personalized_header_html', null);
-            $settings->setForModule(
-                Module::NAMESPACE,
-                'personalized_header_html',
-                '<header>Legacy</header>'
-            );
+            $settings->set('personalized_header_footer_personalized_header_html', '<header>Generic</header>');
+            $settings->setForModule(Module::NAMESPACE, 'personalized_header_html', '<header>Legacy</header>');
+            $settings->set('personalized_header_footer_personalized_footer_html', '<footer>Generic</footer>');
+            $settings->setForModule(Module::NAMESPACE, 'personalized_footer_html', '<footer>Legacy</footer>');
 
-            $module = new Module();
+            $view = $this->renderConfigForm($settings);
 
-            $this->assertNull(
-                $this->invokeModuleMethod(
-                    $module,
-                    'getModuleSetting',
-                    [$settings, 'personalized_header_html', '']
-                )
-            );
+            $this->assertSame('<header>Generic</header>', $view->form->get('personalized_header_html')->getValue());
+            $this->assertSame('<footer>Generic</footer>', $view->form->get('personalized_footer_html')->getValue());
         }
 
-        public function testConfigFormReadsDefaultsAndStoredValues(): void
+        public function testConfigFormPreservesExplicitEmptyStringAndNullGenericValues(): void
         {
-            $module = new Module();
-            $settings = new GenericSettingsStub();
-            $module->setServiceLocator(new ServiceLocatorStub($settings));
-            $view = new \Laminas\View\Renderer\PhpRenderer();
-            $this->assertSame('<form>settings</form>', $module->getConfigForm($view));
+            $settings = new LegacyAwareSettingsStub();
+            $settings->set('personalized_header_footer_personalized_header_html', '');
+            $settings->setForModule(Module::NAMESPACE, 'personalized_header_html', '<header>Legacy</header>');
+            $settings->set('personalized_header_footer_personalized_footer_html', null);
+            $settings->setForModule(Module::NAMESPACE, 'personalized_footer_html', '<footer>Legacy</footer>');
+
+            $view = $this->renderConfigForm($settings);
+
             $this->assertSame('', $view->form->get('personalized_header_html')->getValue());
-            $settings->set('personalized_header_footer_personalized_header_html', '<header>Stored</header>');
-            $module->getConfigForm($view);
-            $this->assertSame('<header>Stored</header>', $view->form->get('personalized_header_html')->getValue());
-            $this->assertIsArray($module->getConfig());
+            $this->assertNull($view->form->get('personalized_footer_html')->getValue());
         }
 
-        public function testConfigFormSeedsBothSettingsAndDoesNotWrapTheCollection(): void
+        public function testInstallAndUninstallReportExactlyOneOutcomeMessage(): void
         {
-            $module = new Module();
-            $settings = new GenericSettingsStub();
-            $settings->set('personalized_header_footer_personalized_header_html', '<header>Stored</header>');
-            $settings->set('personalized_header_footer_personalized_footer_html', '<footer>Stored</footer>');
-            $module->setServiceLocator(new ServiceLocatorStub($settings));
-            $view = new \Laminas\View\Renderer\PhpRenderer();
-
-            $module->getConfigForm($view);
-
-            $this->assertSame('<header>Stored</header>', $view->form->get('personalized_header_html')->getValue());
-            $this->assertSame('<footer>Stored</footer>', $view->form->get('personalized_footer_html')->getValue());
-            $this->assertFalse($view->wrap);
-        }
-
-        public function testInstallAndUninstallReportTheirOutcome(): void
-        {
-            Messenger::$success = [];
-            Messenger::$warning = [];
             $module = new Module();
             $services = new ServiceLocatorStub(new GenericSettingsStub());
 
             $module->install($services);
             $this->assertCount(1, Messenger::$success);
+            $this->assertCount(0, Messenger::$warning);
             $this->assertSame('PersonalizedHeaderFooter module installed.', Messenger::$success[0]->message);
 
             $module->uninstall($services);
             $this->assertCount(1, Messenger::$warning);
+            $this->assertCount(1, Messenger::$success);
             $this->assertSame('PersonalizedHeaderFooter module uninstalled.', Messenger::$warning[0]->message);
         }
 
-        public function testInstallAndUninstallSynchronizeLegacyStorage(): void
+        /**
+         * @param object $settings
+         */
+        private function renderConfigForm($settings): PhpRenderer
         {
             $module = new Module();
-            $settings = new LegacyAwareSettingsStub();
-            $services = new ServiceLocatorStub($settings);
-            $module->install($services);
-            $this->assertSame('', $settings->getForModule(Module::NAMESPACE, 'personalized_header_html'));
-            $module->uninstall($services);
-            $this->assertNull($settings->getForModule(Module::NAMESPACE, 'personalized_header_html'));
-            $this->assertSame('fallback', $this->invokeModuleMethod(
-                $module,
-                'getModuleSetting',
-                [$settings, 'personalized_header_html', 'fallback']
-            ));
+            $module->setServiceLocator(new ServiceLocatorStub($settings));
+            $view = new PhpRenderer();
+            $module->getConfigForm($view);
+
+            return $view;
         }
 
-        /**
-         * @param array<int, mixed> $arguments
-         * @return mixed
-         */
-        private function invokeModuleMethod(Module $module, string $method, array $arguments)
+        private function resetMessenger(): void
         {
-            $reflectionMethod = new \ReflectionMethod($module, $method);
-            return $reflectionMethod->invokeArgs($module, $arguments);
+            Messenger::$success = [];
+            Messenger::$warning = [];
         }
     }
 
