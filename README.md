@@ -22,6 +22,14 @@ CorporateImage (module name: `PersonalizedHeaderFooter`) lets administrators add
 3. Add your header and footer HTML.
 4. Save changes.
 
+## Development with Docker
+
+- Start the stack: `make up` (or `make upd` in the background), then open http://localhost:8080 and log in as `admin@example.com` / `password`.
+- Stop it: `make down`. To start again from scratch, run `make clean`.
+
+The stack uses the image `erseco/alpine-omeka-s:4.2` and stores the data in a SQLite file in the `omekas_data` volume, so there is no database service. SQLite support is experimental and for development only.
+`blueprint.json` is the same file as the Omeka S Playground: on the first start it installs Omeka S from its `install` block (title, locale, timezone, administrator), and on every start it applies the rest (users, this module, the demo site).
+
 ## Repository structure
 
 ```text
